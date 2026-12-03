@@ -49,11 +49,12 @@ inductive GateOp where
   deriving Repr, DecidableEq
 
 /-- Evaluate a single gate against the current wire values. -/
-def evalGate (wires : List Bool) : GateOp → Bool
-  | .const b => b
-  | .and i j => wires.getD i false && wires.getD j false
-  | .or i j => wires.getD i false || wires.getD j false
-  | .not i => !(wires.getD i false)
+def evalGate (wires : List Bool) (g : GateOp) : Bool :=
+  GateOp.casesOn g
+    (fun b => b)
+    (fun i j => wires.getD i false && wires.getD j false)
+    (fun i j => wires.getD i false || wires.getD j false)
+    (fun i => !(wires.getD i false))
 
 /-- Evaluate a straight-line DAG circuit on input bitstring `x`, appending each
     gate's output wire in topological order. -/
@@ -140,15 +141,15 @@ def minor0 {n : Nat} (A : Fin (n + 1) → Fin (n + 1) → Int) (c : Fin (n + 1))
     Fin n → Fin n → Int :=
   fun i j =>
     let col : Fin (n + 1) :=
-      if j.val < c.val then ⟨j.val, by omega⟩ else ⟨j.val + 1, by omega⟩
-    A ⟨i.val + 1, by omega⟩ col
+      if j.val < c.val then ⟨j.val, Nat.lt_succ_of_lt j.isLt⟩ else ⟨j.val + 1, Nat.succ_lt_succ j.isLt⟩
+    A ⟨i.val + 1, Nat.succ_lt_succ i.isLt⟩ col
 
 /-- Exact integer Permanent via Laplace expansion along row 0. -/
 def permInt : (n : Nat) → (Fin n → Fin n → Int) → Int
   | 0, _ => 1
   | n + 1, A =>
     (List.finRange (n + 1)).foldl
-      (fun acc c => acc + A ⟨0, by omega⟩ c * permInt n (minor0 A c)) 0
+      (fun acc c => acc + A ⟨0, Nat.zero_lt_succ n⟩ c * permInt n (minor0 A c)) 0
 
 /-- Exact integer Determinant via Laplace expansion along row 0. -/
 def detInt : (n : Nat) → (Fin n → Fin n → Int) → Int
@@ -157,7 +158,7 @@ def detInt : (n : Nat) → (Fin n → Fin n → Int) → Int
     (List.finRange (n + 1)).foldl
       (fun acc c =>
         let sgn : Int := if c.val % 2 = 0 then 1 else -1
-        acc + sgn * A ⟨0, by omega⟩ c * detInt n (minor0 A c)) 0
+        acc + sgn * A ⟨0, Nat.zero_lt_succ n⟩ c * detInt n (minor0 A c)) 0
 
 /-- Block-diagonal witness matrix `W_n = diag(I_{n-2}, J_2)`:
     top-left `(n-2)×(n-2)` identity block, bottom-right `2×2` all-ones block `J_2`,
@@ -366,17 +367,17 @@ public theorem markov_inverter_lower (n r : Nat) (hle : 2 ^ r ≤ n)
     appended onto an existing wire bank of length `base`.
     Returns `(gates, outWire)`. Uses monotone Shannon expansion:
     `f(v_0 :: vs) = (v_0 ∧ f(true :: vs)) ∨ f(false :: vs)`. -/
-private def compileMonotoneAux :
+@[expose] public def compileMonotoneAux :
     (vars : List Nat) → (f : List Bool → Bool) → (base : Nat) → List GateOp × Nat
   | [], f, base => ([.const (f [])], base)
   | v :: vs, f, base =>
-    let (g0, w0) := compileMonotoneAux vs (fun rest => f (false :: rest)) base
-    let base1 := base + g0.length
-    let (g1, w1) := compileMonotoneAux vs (fun rest => f (true :: rest)) base1
-    let base2 := base1 + g1.length
+    let r0 := compileMonotoneAux vs (fun rest => f (false :: rest)) base
+    let base1 := base + r0.1.length
+    let r1 := compileMonotoneAux vs (fun rest => f (true :: rest)) base1
+    let base2 := base1 + r1.1.length
     let wAnd := base2
     let wOr := base2 + 1
-    (g0 ++ g1 ++ [.and v w1, .or wAnd w0], wOr)
+    (r0.1 ++ r1.1 ++ [.and v r1.2, .or wAnd r0.2], wOr)
 
 private theorem compileMonotoneAux_notCount (vars : List Nat) (f : List Bool → Bool) (base : Nat) :
     notCount (compileMonotoneAux vars f base).1 = 0 := by
@@ -530,7 +531,7 @@ private theorem hammingWeight_mono : ∀ u v : List Bool, BitsLe u v → hamming
         subst hb; simp [hammingWeight]; omega
 
 /-- Weighted sum of a bit list `∑_{t} weights[t] * bits[t]`. -/
-private def weightedSum : List Nat → List Bool → Nat
+@[expose] public def weightedSum : List Nat → List Bool → Nat
   | [], _ => 0
   | _, [] => 0
   | w :: ws, b :: bs => (if b then w else 0) + weightedSum ws bs
@@ -559,7 +560,7 @@ private theorem weightedSum_mono (ws : List Nat) :
           subst hb; simp [weightedSum]; omega
 
 /-- Monotone threshold function `weightedSum weights bits ≥ thresh`. -/
-private def weightedThreshFn (weights : List Nat) (thresh : Nat) (bits : List Bool) : Bool :=
+@[expose] public def weightedThreshFn (weights : List Nat) (thresh : Nat) (bits : List Bool) : Bool :=
   decide (thresh ≤ weightedSum weights bits)
 
 private theorem weightedThreshFn_mono (weights : List Nat) (thresh : Nat) :
@@ -576,27 +577,27 @@ private theorem weightedThreshFn_mono (weights : List Nat) (thresh : Nat) :
     using EXACTLY `t` NOT gates!
     Returns `(gates, negBitWires)` where `negBitWires` has length `t`,
     with `negBitWires[r]` holding `¬b_{k - 1 - r}` (MSB first). -/
-private def markovBitsStage (k : Nat) : (t : Nat) → (base : Nat) → List GateOp × List Nat
+@[expose] public def markovBitsStage (k : Nat) : (t : Nat) → (base : Nat) → List GateOp × List Nat
   | 0, _ => ([], [])
   | t + 1, base =>
-    let (gPrev, prevWires) := markovBitsStage k t base
-    let base1 := base + gPrev.length
+    let prev := markovBitsStage k t base
+    let base1 := base + prev.1.length
     let n := 2 ^ k - 1
     let bitPos := k - 1 - t
     -- Input wires are `0 .. n - 1` (weight 1 each), followed by `prevWires` (weights `2^(k-1), ..., 2^(k-t)`)
     let inWires := List.range n
-    let allVars := inWires ++ prevWires
+    let allVars := inWires ++ prev.2
     let prevWeights := (List.range t).map (fun r => 2 ^ (k - 1 - r))
     let allWeights := List.replicate n 1 ++ prevWeights
     let thresh := 2 ^ k - 2 ^ bitPos
-    let (gMon, wBit) := compileMonotoneAux allVars (weightedThreshFn allWeights thresh) base1
-    let wNot := base1 + gMon.length
-    (gPrev ++ gMon ++ [.not wBit], prevWires ++ [wNot])
+    let mon := compileMonotoneAux allVars (weightedThreshFn allWeights thresh) base1
+    let wNot := base1 + mon.1.length
+    (prev.1 ++ mon.1 ++ [.not mon.2], prev.2 ++ [wNot])
 
 /-- Final output layer of Markov's inverter: given `negWires` holding `¬b_{k-1}, ..., ¬b_0`,
     computes `!x_i` for each `i < n = 2^k - 1` via the monotone threshold
     `w(x_{-i}) + ∑_{r<k} 2^{k-1-r} (¬b_{k-1-r}) ≥ 2^k - 1` (ZERO NOT gates!). -/
-private def markovOutLayer (k : Nat) (negWires : List Nat) :
+@[expose] public def markovOutLayer (k : Nat) (negWires : List Nat) :
     (idx count base : Nat) → List GateOp × List Nat
   | _, 0, _ => ([], [])
   | idx, count + 1, base =>
@@ -605,16 +606,16 @@ private def markovOutLayer (k : Nat) (negWires : List Nat) :
     let allVars := otherIn ++ negWires
     let bitWeights := (List.range k).map (fun r => 2 ^ (k - 1 - r))
     let allWeights := List.replicate otherIn.length 1 ++ bitWeights
-    let (gMon, wOut) := compileMonotoneAux allVars (weightedThreshFn allWeights (2 ^ k - 1)) base
-    let (gRest, restOuts) := markovOutLayer k negWires (idx + 1) count (base + gMon.length)
-    (gMon ++ gRest, wOut :: restOuts)
+    let mon := compileMonotoneAux allVars (weightedThreshFn allWeights (2 ^ k - 1)) base
+    let rest := markovOutLayer k negWires (idx + 1) count (base + mon.1.length)
+    (mon.1 ++ rest.1, mon.2 :: rest.2)
 
 /-- Complete explicit Markov (1957) `k`-NOT-gate inverter for `n = 2^k - 1` inputs. -/
-public def markovInverter (k : Nat) : List GateOp × List Nat :=
+@[expose] public def markovInverter (k : Nat) : List GateOp × List Nat :=
   let n := 2 ^ k - 1
-  let (gBits, negWires) := markovBitsStage k k n
-  let (gOut, outWires) := markovOutLayer k negWires 0 n (n + gBits.length)
-  (gBits ++ gOut, outWires)
+  let bits := markovBitsStage k k n
+  let out := markovOutLayer k bits.2 0 n (n + bits.1.length)
+  (bits.1 ++ out.1, out.2)
 
 private theorem notCount_append (a b : List GateOp) :
     notCount (a ++ b) = notCount a + notCount b := by
@@ -1169,32 +1170,31 @@ private theorem list_reverseRecOn {α : Type} {motive : List α → Prop}
   rw [← List.reverse_reverse xs]
   exact hrev xs.reverse
 
-private def fischerTranslateAux (n : Nat) (invOuts : List Nat) (dualBase : Nat) :
-    List GateOp → List GateOp
-  | [] => []
-  | g :: gs =>
+@[expose] public def fischerTranslateAux (n : Nat) (invOuts : List Nat) (dualBase : Nat)
+    (gs : List GateOp) : List GateOp :=
+  gs.foldr (fun g ih =>
     let pair := fun w => dualRailMap n invOuts dualBase w
-    let emit : List GateOp := match g with
-      | .const b => [.const b, .const (!b)]
-      | .and i j =>
-        let (pi, ni) := pair i
-        let (pj, nj) := pair j
-        [.and pi pj, .or ni nj]
-      | .or i j =>
-        let (pi, ni) := pair i
-        let (pj, nj) := pair j
-        [.or pi pj, .and ni nj]
-      | .not i =>
-        let (pi, ni) := pair i
-        [.or ni ni, .or pi pi]
-    emit ++ fischerTranslateAux n invOuts dualBase gs
+    let emit : List GateOp := GateOp.casesOn g
+      (fun b => [.const b, .const (!b)])
+      (fun i j =>
+        let pi := pair i
+        let pj := pair j
+        [.and pi.1 pj.1, .or pi.2 pj.2])
+      (fun i j =>
+        let pi := pair i
+        let pj := pair j
+        [.or pi.1 pj.1, .and pi.2 pj.2])
+      (fun i =>
+        let pi := pair i
+        [.or pi.2 pi.2, .or pi.1 pi.1])
+    emit ++ ih) []
 
 /-- Fischer (1975) universal `k`-NOT-gate compiler for arbitrary circuits on `n = 2^k - 1` inputs. -/
-public def fischerCompile (k : Nat) (gs : List GateOp) : List GateOp :=
+@[expose] public def fischerCompile (k : Nat) (gs : List GateOp) : List GateOp :=
   let n := 2 ^ k - 1
-  let (gInv, invOuts) := markovInverter k
-  let dualBase := n + gInv.length
-  gInv ++ fischerTranslateAux n invOuts dualBase gs
+  let inv := markovInverter k
+  let dualBase := n + inv.1.length
+  inv.1 ++ fischerTranslateAux n inv.2 dualBase gs
 
 private theorem fischerTranslateAux_notCount (n : Nat) (invOuts : List Nat) (dualBase : Nat)
     (gs : List GateOp) :
@@ -1202,7 +1202,7 @@ private theorem fischerTranslateAux_notCount (n : Nat) (invOuts : List Nat) (dua
   induction gs with
   | nil => rfl
   | cons g gs ih =>
-    cases g <;> simp [fischerTranslateAux, notCount, ih]
+    cases g <;> simp only [fischerTranslateAux, List.foldr_cons] <;> exact ih
 
 private theorem fischerTranslateAux_length (n : Nat) (invOuts : List Nat) (dualBase : Nat)
     (gs : List GateOp) :
@@ -1210,7 +1210,7 @@ private theorem fischerTranslateAux_length (n : Nat) (invOuts : List Nat) (dualB
   induction gs with
   | nil => rfl
   | cons g gs ih =>
-    cases g <;> simp [fischerTranslateAux, ih] <;> omega
+    cases g <;> simp only [fischerTranslateAux, List.foldr_cons, List.length_append, List.length_cons, List.length_nil] at ih ⊢ <;> omega
 
 private theorem markovOutLayer_out_lt (k : Nat) (negWires : List Nat) (idx count base : Nat) :
     ∀ w ∈ (markovOutLayer k negWires idx count base).2,
@@ -1289,7 +1289,8 @@ private theorem fischer_dualRail_inv (n : Nat) (invOuts : List Nat) (dualBase : 
       intro a b; induction a with
       | nil => rfl
       | cons u us iha =>
-        cases u <;> simp [fischerTranslateAux, iha]
+        cases u <;> simp only [List.cons_append, fischerTranslateAux, List.foldr_cons] at iha ⊢ <;>
+          simp only [List.nil_append, iha]
     rw [htrans_app, evalCircuit_append, evalCircuit_append]
     let wsO := evalCircuit x gs
     let wsD := evalCircuit ws0 (fischerTranslateAux n invOuts dualBase gs)
@@ -1352,7 +1353,8 @@ private theorem fischer_dualRail_inv (n : Nat) (invOuts : List Nat) (dualBase : 
         simp [List.getD_eq_getElem?_getD, List.getElem?_append_left hu]
       cases g with
       | const b =>
-        simp only [fischerTranslateAux, List.append_nil]
+        have htr : fischerTranslateAux n invOuts dualBase [.const b] = [.const b, .const (!b)] := rfl
+        rw [htr]
         have ⟨he1, he2⟩ := htwo_eval (.const b) (.const (!b))
         rw [he1, he2]; exact ⟨rfl, rfl⟩
       | and i j =>
@@ -1361,7 +1363,10 @@ private theorem fischer_dualRail_inv (n : Nat) (invOuts : List Nat) (dualBase : 
         have hpj := hprev j hj
         have hlti := hpair_lt i hi
         have hltj := hpair_lt j hj
-        simp only [fischerTranslateAux, List.append_nil]
+        have htr : fischerTranslateAux n invOuts dualBase [.and i j] =
+            [.and (dualRailMap n invOuts dualBase i).1 (dualRailMap n invOuts dualBase j).1,
+             .or (dualRailMap n invOuts dualBase i).2 (dualRailMap n invOuts dualBase j).2] := rfl
+        rw [htr]
         have ⟨he1, he2⟩ := htwo_eval
           (.and (dualRailMap n invOuts dualBase i).1 (dualRailMap n invOuts dualBase j).1)
           (.or (dualRailMap n invOuts dualBase i).2 (dualRailMap n invOuts dualBase j).2)
@@ -1375,7 +1380,10 @@ private theorem fischer_dualRail_inv (n : Nat) (invOuts : List Nat) (dualBase : 
         have hpj := hprev j hj
         have hlti := hpair_lt i hi
         have hltj := hpair_lt j hj
-        simp only [fischerTranslateAux, List.append_nil]
+        have htr : fischerTranslateAux n invOuts dualBase [.or i j] =
+            [.or (dualRailMap n invOuts dualBase i).1 (dualRailMap n invOuts dualBase j).1,
+             .and (dualRailMap n invOuts dualBase i).2 (dualRailMap n invOuts dualBase j).2] := rfl
+        rw [htr]
         have ⟨he1, he2⟩ := htwo_eval
           (.or (dualRailMap n invOuts dualBase i).1 (dualRailMap n invOuts dualBase j).1)
           (.and (dualRailMap n invOuts dualBase i).2 (dualRailMap n invOuts dualBase j).2)
@@ -1387,7 +1395,10 @@ private theorem fischer_dualRail_inv (n : Nat) (invOuts : List Nat) (dualBase : 
         have hi : i < n + gs.length := hwf_last
         have hpi := hprev i hi
         have hlti := hpair_lt i hi
-        simp only [fischerTranslateAux, List.append_nil]
+        have htr : fischerTranslateAux n invOuts dualBase [.not i] =
+            [.or (dualRailMap n invOuts dualBase i).2 (dualRailMap n invOuts dualBase i).2,
+             .or (dualRailMap n invOuts dualBase i).1 (dualRailMap n invOuts dualBase i).1] := rfl
+        rw [htr]
         have ⟨he1, he2⟩ := htwo_eval
           (.or (dualRailMap n invOuts dualBase i).2 (dualRailMap n invOuts dualBase i).2)
           (.or (dualRailMap n invOuts dualBase i).1 (dualRailMap n invOuts dualBase i).1)

@@ -207,7 +207,7 @@ private theorem readQuery_qTapeFromBits (bs : List Bool) :
     | zero => rfl
     | succ k ih =>
       have hlt : k < bs.length := by omega
-      simp only [readQueryAux, ih (by omega)]
+      rw [readQueryAux_succ, ih (by omega)]
       have hlast : (qTapeFromBits bs k == Sym.one) = bs[k] := by
         unfold qTapeFromBits
         simp only [hlt, ↓reduceIte, List.getD_eq_getElem?_getD,

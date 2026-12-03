@@ -56,7 +56,7 @@ def IsMaximallyContextual {n : Nat} (cs : List (BoolConstraint n)) : Prop :=
 def oddCycleConstraint (k : Nat) (i : Nat) : BoolConstraint (2 * k + 1) :=
   fun a =>
     let n := 2 * k + 1
-    xor (a ⟨i % n, Nat.mod_lt i (by omega)⟩) (a ⟨(i + 1) % n, Nat.mod_lt (i + 1) (by omega)⟩)
+    xor (a ⟨i % n, Nat.mod_lt i (Nat.zero_lt_succ (2 * k))⟩) (a ⟨(i + 1) % n, Nat.mod_lt (i + 1) (Nat.zero_lt_succ (2 * k))⟩)
 
 def oddCycleSystem (k : Nat) : List (BoolConstraint (2 * k + 1)) :=
   (List.range (2 * k + 1)).map (oddCycleConstraint k)

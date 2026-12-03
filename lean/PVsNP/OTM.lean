@@ -86,12 +86,14 @@ def writeOpt (tape : Nat → Sym) (pos : Nat) : Option Sym → (Nat → Sym)
 
 /-- Read the binary query string from cells `0 .. qHead - 1` of the query tape.
     (`Sym.one` reads as `true`; all other symbols read as `false`.) -/
-def readQueryAux (tape : Nat → Sym) : Nat → List Bool
-  | 0 => []
-  | k + 1 => readQueryAux tape k ++ [tape k == Sym.one]
+def readQueryAux (tape : Nat → Sym) (k : Nat) : List Bool :=
+  Nat.rec [] (fun n ih => ih ++ [tape n == Sym.one]) k
 
 def readQuery (tape : Nat → Sym) (qHead : Nat) : List Bool :=
   readQueryAux tape qHead
+
+public theorem readQueryAux_succ (tape : Nat → Sym) (k : Nat) :
+    readQueryAux tape (k + 1) = readQueryAux tape k ++ [tape k == Sym.one] := rfl
 
 public theorem readQuery_length (tape : Nat → Sym) (qHead : Nat) :
     (readQuery tape qHead).length = qHead := by
@@ -99,15 +101,15 @@ public theorem readQuery_length (tape : Nat → Sym) (qHead : Nat) :
   induction qHead with
   | zero => rfl
   | succ k ih =>
-    simp [readQueryAux, List.length_append, ih]
+    rw [readQueryAux_succ, List.length_append, ih]
+    rfl
 
 public theorem readQueryAux_congr {t1 t2 : Nat → Sym} {k : Nat}
     (h : ∀ i < k, t1 i = t2 i) : readQueryAux t1 k = readQueryAux t2 k := by
   induction k with
   | zero => rfl
   | succ k ih =>
-    simp only [readQueryAux]
-    rw [ih (fun i hi => h i (by omega)), h k (by omega)]
+    rw [readQueryAux_succ, readQueryAux_succ, ih (fun i hi => h i (by omega)), h k (by omega)]
 
 /-- Full machine configuration of a 4-tape OTM. -/
 public structure Config where

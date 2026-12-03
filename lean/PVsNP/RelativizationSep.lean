@@ -71,10 +71,10 @@ private theorem readQuery_tapeWritePrefix (w : List Bool) :
   intro k hk
   unfold readQuery
   induction k with
-  | zero => simp [readQueryAux]
+  | zero => rfl
   | succ k ih =>
     have hlt : k < w.length := by omega
-    simp only [readQueryAux]
+    rw [readQueryAux_succ]
     have hcongr : readQueryAux (tapeWritePrefix w (k + 1)) k = readQueryAux (tapeWritePrefix w k) k := by
       apply readQueryAux_congr
       intro i hi
