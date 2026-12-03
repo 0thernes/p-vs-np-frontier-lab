@@ -636,7 +636,7 @@ def PSubsetNPStmt : Prop :=
   ∀ (O : Oracle) (L : Language), InP O L → InNP O L
 
 /-- C2: Baker–Gill–Solovay (1975) Relativization Barrier:
-    computable oracles `A` (collapse) and `B` (separation). -/
+    oracles `A` (collapse) and `B` (separation) for `P^O` vs `NP^O`. -/
 def BakerGillSolovayStmt : Prop :=
   (∃ A : Oracle, ∀ L : Language, InP A L ↔ InNP A L) ∧
   (∃ B : Oracle, ∃ L : Language, InNP B L ∧ ¬ InP B L)
