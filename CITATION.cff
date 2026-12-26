@@ -3,6 +3,7 @@ message: "If you use this formalization, computational falsification bench, or w
 type: software
 title: "p-vs-np-frontier-lab: Machine-Checked Barrier Anatomy and Twelve Divergent Pathways Toward P vs. NP"
 version: 1.2.0
+doi: "10.5281/zenodo.24618606"
 date-released: 2026-11-26
 repository-code: "https://github.com/0thernes/p-vs-np-frontier-lab"
 url: "https://0thernes.github.io/p-vs-np-frontier-lab/"
